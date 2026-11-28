@@ -60,7 +60,7 @@ def dev_origins_for(web_port: int) -> tuple[str, ...]:
 
 DEV_ORIGINS = dev_origins_for(DEFAULT_WEB_PORT)
 ALLOWED_HOSTS = ("127.0.0.1", "localhost")
-MODES = ("local", "demo")  # demo: public, read-only, no login (see src/api/demo.py)
+MODES = ("local", "demo", "accounts")  # demo: public, read-only, no login (src/api/demo.py); accounts: multi-user
 CSV_EXPORTS = ("revenue_by_customer", "rfm_customers", "segment_summary", "monthly_revenue",
                "product_performance", "inactive_customers", "cohort_long", "monthly_acquisition")
 SQL_ROW_CAP = 5000
@@ -110,25 +110,33 @@ def create_app(db_path: str | Path | None = None, token: str | None = None, *,
                dev_origins: tuple[str, ...] = DEV_ORIGINS, max_upload_bytes: int = MAX_UPLOAD_MB * 1024 * 1024,
                expose_sql_text: bool = False, web_dist: str | Path | None = None, mode: str = "local",
                allowed_hosts: tuple[str, ...] = ALLOWED_HOSTS, allowed_origins: tuple[str, ...] = (),
-               rate_per_minute: int = 120, max_expensive: int = 2) -> FastAPI:
+               rate_per_minute: int = 120, max_expensive: int = 2, data_root: str | Path | None = None,
+               mailer: Any = None, public_url: str = "") -> FastAPI:
     """``mode="local"`` (default) is the token/session protected local app. ``mode="demo"`` is the
     public read-only demo: no login, no write routes, rate limited, and it only opens an explicit
-    demo database (never the local one). ``allowed_origins`` and the limits apply to demo only."""
+    demo database (never the local one). ``mode="accounts"`` is the multi-user app (src/api/accounts.py):
+    user accounts and one workspace of datasets per user under ``data_root``. ``allowed_origins`` and
+    the limits apply to demo and accounts only."""
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}")
     demo = mode == "demo"
-    if demo and (not allowed_hosts or "*" in allowed_hosts):
-        raise ValueError("Demo mode needs an explicit trusted host list")
+    accounts = mode == "accounts"
+    if (demo or accounts) and (not allowed_hosts or "*" in allowed_hosts):
+        raise ValueError("Demo and accounts modes need an explicit trusted host list")
+    if accounts and (data_root is None or mailer is None or not public_url or not allowed_origins):
+        raise ValueError("Accounts mode needs data_root, a mailer, public_url and allowed_origins")
     # No interactive docs, schema or debug routes in any build.
     app = FastAPI(title="CustomerIQ local API", version=API_VERSION, docs_url=None, redoc_url=None,
                   openapi_url=None, debug=False)
     app.state.mode = mode
-    app.state.db_path = _demo_db(db_path) if demo else Path(db_path or DEFAULT_DB_PATH)
+    # accounts: no app-wide database at all; each request gets the signed-in user's own (see _db).
+    app.state.db_path = _demo_db(db_path) if demo else None if accounts else Path(db_path or DEFAULT_DB_PATH)
     app.state.backup_dir = backup_dir
-    app.state.token = None if demo else token or resolve_token()  # demo has no bearer/session routes
+    app.state.token = None if demo or accounts else token or resolve_token()  # only local has bearer routes
     app.state.sessions = SessionStore()
-    app.state.allowed_origins = (frozenset(allowed_origins) if demo else
+    app.state.allowed_origins = (frozenset(allowed_origins) if demo or accounts else
                                  frozenset((f"http://127.0.0.1:{port}", f"http://localhost:{port}", *dev_origins)))
+    app.state.max_upload_mb = max_upload_bytes // (1024 * 1024)
     app.state.expose_sql_text = expose_sql_text
     app.state.write_lock = threading.Lock()
     app.state.uploads = OrderedDict()   # upload_id -> (created, filename, raw DataFrame)
@@ -139,7 +147,7 @@ def create_app(db_path: str | Path | None = None, token: str | None = None, *,
     # frontend is same-origin (or proxied in dev), so browsers block all cross-origin reads.
     app.add_middleware(BodyLimitMiddleware, upload_bytes=max_upload_bytes + 64 * 1024,
                        upload_paths=() if demo else ("/api/import/preview",))
-    if demo:
+    if demo or accounts:
         app.add_middleware(DemoLimitMiddleware, per_minute=rate_per_minute, max_expensive=max_expensive)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(allowed_hosts))
     app.add_middleware(SecurityHeadersMiddleware)
@@ -162,6 +170,19 @@ def create_app(db_path: str | Path | None = None, token: str | None = None, *,
     if demo:
         _demo_session_routes(app)
         app.include_router(_router(writes=False), dependencies=[Depends(require_demo_request)])
+    elif accounts:
+        from src.accounts.store import AccountStore
+
+        from . import accounts as accounts_api  # imports this module, so loaded here, not at the top
+        app.state.accounts = AccountStore(data_root)
+        app.state.mailer = mailer
+        app.state.public_url = public_url.rstrip("/")
+        app.state.secure_cookies = public_url.startswith("https://")
+        app.state.throttle = accounts_api.Throttle()
+        app.state.user_locks, app.state.user_locks_guard = {}, threading.Lock()
+        accounts_api.install(app)
+        # Analytics, SQL, reports, rejected rows and the upload preview, all on the user's own dataset.
+        app.include_router(_router(writes=False, preview=True), dependencies=[Depends(accounts_api.require_user)])
     else:
         _session_routes(app)
         app.include_router(_router(), dependencies=[Depends(require_auth)])
@@ -240,8 +261,12 @@ def _session_routes(app: FastAPI) -> None:
 
 
 # --------------------------------------------------------------------------- helpers
-def _db(request: Request) -> Path:
-    return request.app.state.db_path
+def _db(request: Request) -> Path | str:
+    """The database this request may read: the app's own (local, demo) or the signed-in user's (accounts)."""
+    path = getattr(request.state, "db_path", None) or request.app.state.db_path
+    if path is None:  # accounts mode without require_user: never fall back to any shared database
+        raise HTTPException(401, "Not signed in")
+    return path
 
 
 def _filters(conn: sqlite3.Connection, f: s.FiltersIn) -> AnalysisFilters:
@@ -288,7 +313,7 @@ def _kwargs(name: str, req: s.AnalyticsRequest | s.BatchRequest) -> dict:
 def _run_cached(request: Request, conn: sqlite3.Connection, name: str, filters: AnalysisFilters,
                 kwargs: dict) -> bytes:
     state = request.app.state
-    key = (data_version(conn), name, repr(filters), tuple(sorted(kwargs.items())))
+    key = (str(_db(request)), data_version(conn), name, repr(filters), tuple(sorted(kwargs.items())))
     with state.cache_lock:
         if key in state.cache:
             state.cache.move_to_end(key)
@@ -327,6 +352,50 @@ def _prune_uploads(uploads: OrderedDict) -> None:
         uploads.popitem(last=False)
 
 
+def _upload_dir(request: Request) -> Path | None:
+    """Accounts mode keeps pending previews on disk in the owner's folder (bounded memory with many users,
+    and an upload id is useless to anyone else). Local mode keeps them in memory, as before."""
+    user = getattr(request.state, "user", None)
+    return request.app.state.accounts.user_dir(user["id"]) / "uploads" if user else None
+
+
+def _put_upload(request: Request, filename: str, raw: pd.DataFrame) -> str:
+    upload_id = secrets.token_urlsafe(18)
+    folder = _upload_dir(request)
+    if folder is None:
+        uploads = request.app.state.uploads
+        uploads[upload_id] = (time.monotonic(), filename, raw)
+        _prune_uploads(uploads)
+        return upload_id
+    folder.mkdir(parents=True, exist_ok=True)
+    files = sorted(folder.glob("*.pkl"), key=lambda p: p.stat().st_mtime)
+    for old in [p for p in files if time.time() - p.stat().st_mtime > UPLOAD_TTL_S] + files[-1::-1][1:]:
+        old.unlink(missing_ok=True)  # expired ones, and all but the newest: at most two per user
+    pd.to_pickle((filename, raw), folder / f"{upload_id}.pkl")  # our own server-written file, never user-supplied
+    return upload_id
+
+
+def _load_upload(request: Request, upload_id: str) -> tuple[str, pd.DataFrame] | None:
+    folder = _upload_dir(request)
+    if folder is None:
+        uploads = request.app.state.uploads
+        _prune_uploads(uploads)
+        entry = uploads.get(upload_id)
+        return (entry[1], entry[2]) if entry else None
+    path = folder / f"{upload_id}.pkl"  # upload_id is validated by the request model: no path separators
+    if not path.is_file() or time.time() - path.stat().st_mtime > UPLOAD_TTL_S:
+        return None
+    return pd.read_pickle(path)
+
+
+def _drop_upload(request: Request, upload_id: str) -> None:
+    folder = _upload_dir(request)
+    if folder is None:
+        request.app.state.uploads.pop(upload_id, None)
+    else:
+        (folder / f"{upload_id}.pkl").unlink(missing_ok=True)
+
+
 def _summary_payload(result) -> dict:
     return {"summary": to_jsonable(result.summary), "warnings": list(result.warnings),
             "rejected_by_reason": to_jsonable(result.rejected["reason"].value_counts().to_dict())
@@ -334,18 +403,20 @@ def _summary_payload(result) -> dict:
 
 
 # --------------------------------------------------------------------------- routes
-def _router(writes: bool = True) -> APIRouter:
+def _router(writes: bool = True, preview: bool | None = None) -> APIRouter:
+    """``writes`` adds the local single-dataset write routes; ``preview`` (default: same as writes) the
+    upload preview, which accounts mode keeps while it registers its own workspace writes."""
     r = APIRouter(prefix="/api")
 
     @r.get("/meta")
-    def meta() -> dict:
+    def meta(request: Request) -> dict:
         return {"analyses": sorted(registry.FUNCTIONS),
                 "analysis_kwargs": {k: sorted(v) for k, v in registry.FUNCTION_KWARGS.items()},
                 "segments": list(SEGMENT_ORDER), "risk_categories": list(RISK_ORDER),
                 "defaults": {"rfm": s.RFMIn().model_dump(), "risk": s.RiskIn().model_dump()},
                 "csv_exports": list(CSV_EXPORTS), "standard_fields": {
                     k: {"required": req, "label": label} for k, (req, label) in STANDARD_FIELDS.items()},
-                "max_upload_mb": MAX_UPLOAD_MB}
+                "max_upload_mb": min(MAX_UPLOAD_MB, request.app.state.max_upload_mb)}
 
     @r.get("/dataset")
     def dataset(request: Request) -> Response:
@@ -439,7 +510,7 @@ def _router(writes: bool = True) -> APIRouter:
         return Response(csv_bytes(raw), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": 'attachment; filename="customeriq_synthetic_raw.csv"'})
 
-    if not writes:  # public demo: write routes are never registered, so they are plain 404s
+    if not (writes if preview is None else preview):  # public demo: write routes are never registered (404s)
         return r
 
     @r.post("/import/preview")
@@ -454,10 +525,7 @@ def _router(writes: bool = True) -> APIRouter:
         if raw.empty:
             raise HTTPException(400, "The file contains no data rows")
         mapping = suggest_mapping(list(raw.columns))
-        uploads = request.app.state.uploads
-        upload_id = secrets.token_urlsafe(18)
-        uploads[upload_id] = (time.monotonic(), Path(file.filename or "upload").name, raw)
-        _prune_uploads(uploads)
+        upload_id = _put_upload(request, Path(file.filename or "upload").name, raw)
         payload = {"upload_id": upload_id, "filename": Path(file.filename or "").name, "rows": len(raw),
                    "columns": [str(c) for c in raw.columns], "suggested_mapping": mapping,
                    "sample": raw.head(PREVIEW_ROWS),  # first rows as read, so the reader can check the mapping
@@ -476,14 +544,15 @@ def _router(writes: bool = True) -> APIRouter:
             payload["validation"] = {"error": _safe_msg(exc)}
         return _json(to_jsonable(payload))
 
+    if not writes:
+        return r
+
     @r.post("/import/commit")
     def import_commit(request: Request, req: s.ImportCommit) -> Response:
-        uploads = request.app.state.uploads
-        _prune_uploads(uploads)
-        entry = uploads.get(req.upload_id)
+        entry = _load_upload(request, req.upload_id)
         if entry is None:
             raise HTTPException(404, "Upload not found or expired; upload the file again")
-        _, filename, raw = entry
+        filename, raw = entry
         options = CleaningOptions(**req.options.model_dump())
         with request.app.state.write_lock:
             try:  # validate first so a bad mapping or mixed currencies never trigger a backup or a write
@@ -498,7 +567,7 @@ def _router(writes: bool = True) -> APIRouter:
         payload = _summary_payload(result) | {"backup_created": backup, "imported": not result.clean.empty}
         if result.clean.empty:
             return _json(payload | {"detail": "No valid rows; the current dataset was kept"}, status=422)
-        uploads.pop(req.upload_id, None)
+        _drop_upload(request, req.upload_id)
         return _json(payload)
 
     @r.post("/dataset/demo")

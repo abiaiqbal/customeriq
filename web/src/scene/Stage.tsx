@@ -116,7 +116,7 @@ export default function Stage({ slug }: { slug: string }) {
     }
   }, [twoD])
 
-  if (twoD) return <Fallback2D dim={slug !== 'overview'} />
+  if (twoD) return <Fallback2D dim={slug !== 'overview' && slug !== 'auth'} />
 
   return (
     <div className="stage" aria-hidden="true" ref={stageRef}>

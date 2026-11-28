@@ -8,8 +8,31 @@ export interface Frame {
 
 export interface SessionInfo {
   authenticated: boolean
-  /** 'demo' is the public read-only deployment (src/api/demo.py). */
-  mode: 'local' | 'demo'
+  /** 'demo' is the public read-only deployment (src/api/demo.py); 'accounts' the multi-user app (src/api/accounts.py). */
+  mode: 'local' | 'demo' | 'accounts'
+  user?: AccountUser
+}
+
+export interface AccountUser {
+  email: string
+  name: string
+  verified: boolean
+}
+
+/** A dataset in the signed-in user's workspace (accounts mode). Times are Unix seconds. */
+export interface WorkspaceDataset {
+  id: string
+  name: string
+  source_name: string
+  rows: number
+  created_at: number
+  updated_at: number
+}
+
+export interface Workspace {
+  datasets: WorkspaceDataset[]
+  active_id: string | null
+  max_datasets: number
 }
 
 export interface CleaningSummary {

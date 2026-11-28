@@ -85,6 +85,9 @@ export default function BehaviourScene() {
     m.count = grid.length
     m.instanceMatrix.needsUpdate = true
     if (m.instanceColor) m.instanceColor.needsUpdate = true
+    // three caches the raycast bounding sphere on first hit test (bars still flat then),
+    // so tall bars were unhoverable; drop it so the next raycast recomputes it.
+    m.boundingSphere = null
     if (light.current) {
       const c = grid[peak]
       light.current.position.set(xOf(c.hour), BASE + MAX_H + 0.6, zOf(c.wd))

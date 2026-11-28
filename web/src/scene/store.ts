@@ -115,6 +115,10 @@ export const sceneStore = {
   },
 }
 
+/** Forget every figure the scene shows (sign-out, another account, another dataset). */
+export function clearScene() {
+  sceneStore.set({ months: [], hovered: null, data: {}, focus: {}, hover: {}, pick: {} })
+}
 export function setDistrict<K extends DistrictKey>(key: K, value: DistrictData[K]) {
   sceneStore.set({ data: { ...state.data, [key]: value } })
 }

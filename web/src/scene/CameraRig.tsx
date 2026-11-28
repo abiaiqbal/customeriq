@@ -15,7 +15,7 @@ interface Pose {
  * projection is shifted (see the view offset below) so it sits centred in the space beside the text column.
  */
 function poseFor(slug: string, wide: boolean, zoom: number): Pose {
-  if (slug === 'overview') {
+  if (slug === 'overview' || slug === 'auth') {
     return wide
       ? { pos: [0, 0.12, 6.4 * zoom], target: [0, 0.02, 0], dim: 1 }
       : { pos: [0, -1.05, 6.9], target: [0, -1.05, 0], dim: 0.9 }
@@ -56,7 +56,7 @@ export function CameraRig({ slug, reduced, dim }: { slug: string; reduced: boole
   useEffect(() => {
     const page = wide ? document.querySelector('main.page') : null
     setColumn(page ? Math.min(width * 0.6, Math.round(page.getBoundingClientRect().right)) : 0)
-  }, [wide, width, height])
+  }, [wide, width, height, slug]) // slug: the text column differs per screen (sign-in vs workspace)
   const free = width - column
   // Wide: pull back when the free area is narrower (relative to its height) than at 1440×900.
   // Narrow: pull back on portrait screens. Quantised so a resize only re-frames on a real change.

@@ -17,6 +17,7 @@ import { setDistrict, type DataStage } from '../scene/store'
 const TABS = [
   { id: 'import', label: 'Import your data' },
   { id: 'current', label: 'What is loaded now' },
+  { id: 'datasets', label: 'Your datasets' },
   { id: 'demo', label: 'Try the demo data' },
   { id: 'howto', label: 'How importing works' },
 ] as const
@@ -80,8 +81,12 @@ export default function DataManagement() {
 /** `readOnly` (public demo): only "What is loaded now", without the clear control; the API has no write routes. */
 function DataBody({ readOnly = false }: { readOnly?: boolean }) {
   const { dataset, meta, refresh } = useDataset()
-  const wantsImport = useLocation().hash === '#import' // from the "Import your data" links
-  const [tab, setTab] = useState<TabId>(wantsImport ? (readOnly ? 'howto' : 'import') : readOnly || dataset?.has_data ? 'current' : 'import')
+  const { accounts } = useSession()
+  const hash = useLocation().hash
+  const wantsImport = hash === '#import' // from the "Import your data" links
+  const [tab, setTab] = useState<TabId>(
+    hash === '#demo' && !readOnly ? 'demo'
+      : wantsImport ? (readOnly ? 'howto' : 'import') : readOnly || dataset?.has_data ? 'current' : 'import')
   const [stage, setStage] = useState<DataStage>(dataset?.has_data ? 'loaded' : 'empty')
   const [preview, setPreview] = useState<ImportPreview | null>(null)
   const [mapping, setMapping] = useState<Record<string, string | null>>({})
@@ -145,9 +150,11 @@ function DataBody({ readOnly = false }: { readOnly?: boolean }) {
           )
         })}
       </ol>
-      <p className="muted small" role="status" style={{ marginTop: 10 }}>{STAGE_HELP[stage]}</p>
+      <p className="muted small" role="status" style={{ marginTop: 10 }}>
+        {accounts && stage === 'loaded' ? 'Upload a file to add a dataset or replace this one.' : STAGE_HELP[stage]}
+      </p>
       <SceneHint>Cubes are your rows in proportion: ivory valid, wine returns, rose rejected.</SceneHint>
-      <Tabs tabs={TABS.filter((t) => t.id !== 'howto')} value={tab} onChange={setTab} label="Data management" />
+      <Tabs tabs={TABS.filter((t) => t.id !== 'howto' && (accounts || t.id !== 'datasets'))} value={tab} onChange={setTab} label="Data management" />
       {tab === 'import' && (
         <ImportTab
           preview={preview}
@@ -173,7 +180,8 @@ function DataBody({ readOnly = false }: { readOnly?: boolean }) {
           onReset={reset}
         />
       )}
-      {tab === 'current' && <CurrentTab />}
+      {tab === 'current' && <CurrentTab readOnly={accounts} />}
+      {tab === 'datasets' && <DatasetsTab onImport={() => (reset(), setTab('import'))} />}
       {tab === 'demo' && <DemoTab onLoaded={() => (reset(), refresh(), setTab('current'))} />}
     </>
   )
@@ -190,8 +198,14 @@ function ImportTab(props: {
   onResult: (r: ImportResult, ok: boolean) => void
   onReset: () => void
 }) {
-  const { meta } = useDataset()
+  const { meta, workspace } = useDataset()
+  const { accounts } = useSession()
   const { preview, mapping, setMapping, stage } = props
+  const active = workspace?.datasets.find((d) => d.id === workspace.active_id)
+  const full = !!workspace && workspace.datasets.length >= workspace.max_datasets
+  const [target, setTarget] = useState<'new' | 'replace'>('new')
+  const [dsName, setDsName] = useState('')
+  const intoNew = accounts && (target === 'new' || !active)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [over, setOver] = useState(false)
@@ -242,7 +256,10 @@ function ImportTab(props: {
     setError('')
     props.setStage('importing')
     try {
-      const r = await api.importCommit(preview.upload_id, mapping, options, preview.currency)
+      const where = !accounts ? undefined
+        : intoNew ? { target: 'new', ...(dsName.trim() ? { name: dsName.trim() } : {}) }
+          : { target: active!.id }
+      const r = await api.importCommit(preview.upload_id, mapping, options, preview.currency, where)
       props.onResult(r, true)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The import failed.')
@@ -402,13 +419,35 @@ function ImportTab(props: {
           </Section>
 
           <Section title="4 · Import">
+            {accounts && (
+              <div className="import-target" role="radiogroup" aria-label="Import into">
+                <label className="check">
+                  <input type="radio" name="target" checked={intoNew} disabled={full} onChange={() => setTarget('new')} />
+                  New dataset
+                </label>
+                {intoNew && (
+                  <label className="field field--stack import-target__name">
+                    <span className="field__label">Name</span>
+                    <input className="input" maxLength={80} placeholder={preview.filename.replace(/\.[^.]+$/, '')} value={dsName}
+                      onChange={(e) => setDsName(e.target.value)} />
+                  </label>
+                )}
+                {active && (
+                  <label className="check">
+                    <input type="radio" name="target" checked={!intoNew} onChange={() => setTarget('replace')} />
+                    Replace “{active.name}” (verified backup first)
+                  </label>
+                )}
+                {full && <p className="status-line is-bad">Your workspace is full ({workspace?.max_datasets} datasets). Replace one, or delete one under Your datasets.</p>}
+              </div>
+            )}
             <label className="check">
               <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />
-              Replace the current dataset with this file. A verified backup is taken first.
+              {intoNew ? 'Import this file as a new dataset.' : 'Replace the current dataset with this file. A verified backup is taken first.'}
             </label>
             <div className="actions">
-              <button type="button" className="btn btn--solid" disabled={!confirm || busy || missing.length > 0} onClick={runImport}>
-                {busy ? 'Importing…' : 'Import and replace current dataset'}
+              <button type="button" className="btn btn--solid" disabled={!confirm || busy || missing.length > 0 || (intoNew && full)} onClick={runImport}>
+                {busy ? 'Importing…' : intoNew ? 'Import as new dataset' : 'Import and replace current dataset'}
               </button>
             </div>
             {stage === 'failed' && props.result?.detail && <p className="status-line is-bad">{props.result.detail}</p>}
@@ -579,7 +618,82 @@ function CurrentTab({ readOnly = false }: { readOnly?: boolean }) {
   )
 }
 
+/** Accounts mode: every dataset in the workspace; open, rename or delete. */
+function DatasetsTab({ onImport }: { onImport: () => void }) {
+  const { workspace, refresh } = useDataset()
+  const [editing, setEditing] = useState<string | null>(null)
+  const [name, setName] = useState('')
+  const [deleting, setDeleting] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  if (!workspace) return null
+  const run = (fn: () => Promise<unknown>, done = '') => async () => {
+    setBusy(true)
+    setMsg('')
+    try {
+      await fn()
+      setMsg(done)
+      setEditing(null)
+      setDeleting(null)
+      refresh()
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : 'That did not work.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <TabPanel id="datasets">
+      <p className="muted small" style={{ marginTop: 20 }}>
+        {workspace.datasets.length} of {workspace.max_datasets} · every view reads the active one · only you can see them
+      </p>
+      {!workspace.datasets.length && (
+        <div className="actions"><button type="button" className="btn btn--solid" onClick={onImport}>Upload your first dataset</button></div>
+      )}
+      <ul className="datasets">
+        {workspace.datasets.map((d) => {
+          const isActive = d.id === workspace.active_id
+          return (
+            <li key={d.id} className={`datasets__item${isActive ? ' is-active' : ''}`}>
+              {editing === d.id ? (
+                <form className="datasets__rename" onSubmit={(e) => (e.preventDefault(), void run(() => api.renameDataset(d.id, name.trim()))())}>
+                  <input className="input" aria-label="Dataset name" value={name} maxLength={80} autoFocus onChange={(e) => setName(e.target.value)} />
+                  <button className="btn" type="submit" disabled={busy || !name.trim()}>Save</button>
+                  <button className="linkish small" type="button" onClick={() => setEditing(null)}>Cancel</button>
+                </form>
+              ) : (
+                <div className="datasets__main">
+                  <strong className="datasets__name">{d.name}</strong>
+                  <span className="muted small">{fmtWhole(d.rows)} lines · {d.source_name || '—'} · {fmtDate(new Date(d.updated_at * 1000).toISOString())}</span>
+                </div>
+              )}
+              <div className="datasets__actions">
+                {isActive ? <span className="chip">Active</span> : (
+                  <button className="btn" type="button" disabled={busy} onClick={run(() => api.selectDataset(d.id))}>Open</button>
+                )}
+                {editing !== d.id && (
+                  <button className="linkish small" type="button" onClick={() => (setEditing(d.id), setName(d.name))}>Rename</button>
+                )}
+                {deleting === d.id ? (
+                  <>
+                    <button className="btn btn--danger" type="button" disabled={busy} onClick={run(() => api.deleteDataset(d.id), `Deleted “${d.name}”.`)}>Delete permanently</button>
+                    <button className="linkish small" type="button" onClick={() => setDeleting(null)}>Keep</button>
+                  </>
+                ) : (
+                  <button className="linkish small" type="button" onClick={() => setDeleting(d.id)}>Delete</button>
+                )}
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+      {msg && <p className="status-line" role="status">{msg}</p>}
+    </TabPanel>
+  )
+}
+
 function DemoTab({ onLoaded }: { onLoaded: () => void }) {
+  const { accounts } = useSession()
   const [seed, setSeed] = useState(20240101)
   const [customers, setCustomers] = useState(1600)
   const [confirm, setConfirm] = useState(false)
@@ -624,11 +738,11 @@ function DemoTab({ onLoaded }: { onLoaded: () => void }) {
       </div>
       <label className="check" style={{ marginTop: 16 }}>
         <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />
-        Replace the current dataset with synthetic demo data. A verified backup is taken first.
+        {accounts ? 'Add a synthetic sample dataset to my workspace.' : 'Replace the current dataset with synthetic demo data. A verified backup is taken first.'}
       </label>
       <div className="actions">
         <button type="button" className="btn btn--solid" disabled={!confirm || busy || !valid} onClick={load}>
-          {busy ? 'Generating…' : 'Load synthetic demo dataset'}
+          {busy ? 'Generating…' : accounts ? 'Add sample dataset' : 'Load synthetic demo dataset'}
         </button>
         <button type="button" className="btn" disabled={busy || !valid} onClick={downloadRaw}>
           Download raw synthetic CSV

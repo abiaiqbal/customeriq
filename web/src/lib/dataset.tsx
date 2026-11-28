@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api } from '../api/client'
 import { useSession } from '../api/session'
-import type { ApiMeta, DatasetInfo, Filters, RfmRules, RiskRules } from '../api/types'
+import type { ApiMeta, DatasetInfo, Filters, RfmRules, RiskRules, Workspace } from '../api/types'
 import { CURRENCIES, setCurrencySymbol } from './format'
+import { clearScene } from '../scene/store'
 
 /** Period presets, the same windows as the Streamlit sidebar (src/ui/state.py `_preset_range`). */
 export const PRESETS = ['All data', 'Last 12 months', 'Last 6 months', 'Last 3 months', 'Year to date'] as const
@@ -38,6 +39,8 @@ function readMotion(): boolean {
 interface DatasetValue {
   dataset: DatasetInfo | null
   meta: ApiMeta | null
+  /** Accounts mode: the user's datasets and which one every view reads. null elsewhere. */
+  workspace: Workspace | null
   error: unknown
   /** Re-read dataset + meta (after an import, demo load or clear, or "Refresh data"). */
   refresh: () => void
@@ -74,9 +77,10 @@ interface DatasetValue {
 const Ctx = createContext<DatasetValue | null>(null)
 
 export function DatasetProvider({ children }: { children: ReactNode }) {
-  const { status } = useSession()
+  const { status, accounts, user } = useSession()
   const [dataset, setDataset] = useState<DatasetInfo | null>(null)
   const [meta, setMeta] = useState<ApiMeta | null>(null)
+  const [workspace, setWorkspace] = useState<Workspace | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [nonce, setNonce] = useState(0)
   const [refreshing, setRefreshing] = useState(false)
@@ -89,21 +93,40 @@ export function DatasetProvider({ children }: { children: ReactNode }) {
   const [motion, setMotionState] = useState(readMotion)
 
   useEffect(() => {
-    if (status !== 'ready') return
+    if (status !== 'ready') {
+      // Signing out (or in as someone else) must never leave the previous account's data on screen.
+      setDataset(null)
+      setWorkspace(null)
+      return
+    }
     const c = new AbortController()
     setRefreshing(true)
-    Promise.all([api.dataset(c.signal), api.meta(c.signal)])
-      .then(([d, m]) => {
+    Promise.all([api.dataset(c.signal), api.meta(c.signal), accounts ? api.workspace(c.signal) : Promise.resolve(null)])
+      .then(([d, m, w]) => {
         setDataset(d)
         setMeta(m)
+        setWorkspace(w)
         setError(null)
       })
       .catch((e: unknown) => !c.signal.aborted && setError(e))
       .finally(() => !c.signal.aborted && setRefreshing(false))
     return () => c.abort()
-  }, [status, nonce])
+  }, [status, nonce, accounts, user?.email])
 
-  const refresh = useCallback(() => (setRefreshing(true), setNonce((n) => n + 1)), [])
+  // A different account on the same browser starts from the defaults, not the previous user's filters.
+  useEffect(() => {
+    setSegments([])
+    setRfm(null)
+    setRisk(null)
+  }, [user?.email])
+
+  // The 3D store outlives pages: drop its figures on sign-out or account change so the scene
+  // never shows another account's numbers (pages refill it when they load). Dataset changes clear in refresh.
+  const who = status === 'ready' ? (user?.email ?? '') : null
+  useEffect(clearScene, [who])
+
+  // Data changed (import, clear, dataset switch): pages refetch and refill the scene.
+  const refresh = useCallback(() => (clearScene(), setRefreshing(true), setNonce((n) => n + 1)), [])
   const [lo, hi] = dataset?.bounds ?? [null, null]
 
   // A new dataset (different bounds) drops a custom window, like Streamlit's `_bounds` reset.
@@ -164,13 +187,13 @@ export function DatasetProvider({ children }: { children: ReactNode }) {
   const key = `${dataset?.version ?? '-'}|${nonce}|${JSON.stringify(filters)}`
   const value = useMemo<DatasetValue>(
     () => ({
-      dataset, meta, error, refresh, refreshing, preset, setPreset, setRange, segments, setSegments, currency, setCurrency,
+      dataset, meta, workspace, error, refresh, refreshing, preset, setPreset, setRange, segments, setSegments, currency, setCurrency,
       rfm, setRfm, risk, setRisk, rules, motion, setMotion, resetFilters, resetAll, filters,
       window: window_, key,
     }),
     // window_ derives from filters + bounds, both covered by key
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [dataset, meta, error, refresh, refreshing, preset, setPreset, setRange, segments, currency, rfm, risk, rules, motion, setMotion,
+    [dataset, meta, workspace, error, refresh, refreshing, preset, setPreset, setRange, segments, currency, rfm, risk, rules, motion, setMotion,
       resetFilters, resetAll, filters, key, lo, hi],
   )
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>

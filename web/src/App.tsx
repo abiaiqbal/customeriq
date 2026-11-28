@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, type ComponentType, type LazyExoticComponent } from 'react'
-import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom'
-import { SessionProvider } from './api/session'
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { SessionProvider, useSession } from './api/session'
+import { AUTH_PATHS, AuthScreen } from './pages/Auth'
 import { Nav } from './components/Nav'
 import { TourNav, TourQuestion } from './components/Tour'
 import { BootVeil, Loading } from './components/Status'
@@ -13,20 +14,24 @@ import { sceneStore } from './scene/store'
 import { useViewMode } from './lib/viewMode'
 
 const Overview = lazy(() => import('./pages/Overview'))
+const Account = lazy(() => import('./pages/Account'))
 /** three.js + R3F + every scene: only fetched once the reader enters 3D Exploration. */
 const Stage = lazy(() => import('./scene/Stage'))
+
+/** Slugs that show the sphere at full presence. */
+const HERO = ['overview', 'auth']
 
 function Scene({ slug }: { slug: string }) {
   if (!hasWebGL()) return <Fallback2DStage slug={slug} />
   return (
-    <Suspense fallback={<Fallback2D dim={slug !== 'overview'} />}>
+    <Suspense fallback={<Fallback2D dim={!HERO.includes(slug)} />}>
       <Stage slug={slug} />
     </Suspense>
   )
 }
 function Fallback2DStage({ slug }: { slug: string }) {
   useEffect(() => sceneStore.set({ mode: '2d', ready: true }), [])
-  return <Fallback2D dim={slug !== 'overview'} />
+  return <Fallback2D dim={!HERO.includes(slug)} />
 }
 
 /**
@@ -65,8 +70,36 @@ const PAGES: Record<string, LazyExoticComponent<ComponentType>> = {
   reports: lazy(() => import('./pages/Reports')),
 }
 
-function Shell() {
+/** Accounts mode: who sees the sign-in screen instead of the workspace. */
+function useAuthView(): 'auth' | 'home' | null {
+  const { accounts, status } = useSession()
   const { pathname } = useLocation()
+  if (!accounts || status === 'checking' || status === 'offline') return null
+  if (status === 'signed-out') return 'auth'
+  // Signed in: email links still open; the sign-in forms themselves send the reader home.
+  if (pathname === '/reset-password' || pathname === '/verify-email') return 'auth'
+  return AUTH_PATHS.includes(pathname) ? 'home' : null
+}
+
+function Shell() {
+  const auth = useAuthView()
+  const mode = useViewMode()
+  const { pathname } = useLocation()
+  // One canvas for both sides of sign-in (and the redirect between them), so entering the
+  // workspace glides on instead of rebuilding WebGL.
+  // 'auth' = the overview pose framed for the sign-in layout (CameraRig re-measures on slug change).
+  const slug = auth ? 'auth' : (routeFor(pathname)?.slug ?? 'none')
+  return (
+    <>
+      {mode === '3d' && <Scene slug={slug} />}
+      {auth === 'home' ? <Navigate to="/" replace /> : auth === 'auth' ? <AuthScreen /> : <Workspace />}
+    </>
+  )
+}
+
+function Workspace() {
+  const { pathname } = useLocation()
+  const { accounts } = useSession()
   const route = routeFor(pathname)
   const main = useRef<HTMLElement>(null)
   const firstRender = useRef(true)
@@ -75,7 +108,7 @@ function Shell() {
   const veil = useRef(mode === '3d').current
 
   useEffect(() => {
-    document.title = `${route?.title ?? 'Not found'} · CustomerIQ`
+    document.title = `${route?.title ?? (pathname === '/account' ? 'Account' : 'Not found')} · CustomerIQ`
     if (firstRender.current) {
       firstRender.current = false
       return
@@ -88,7 +121,6 @@ function Shell() {
     <>
       {mode === '3d' && (
         <>
-          <Scene slug={route?.slug ?? 'none'} />
           <div className="scrim" aria-hidden="true" />
           <ScrollVeil />
         </>
@@ -103,6 +135,7 @@ function Shell() {
               const Page = PAGES[r.slug]
               return <Route key={r.path} path={r.path} element={Page ? <Page /> : <Planned route={r} />} />
             })}
+            {accounts && <Route path="/account" element={<Account />} />}
             <Route path="*" element={<NotFound />} />
           </Routes>
           {mode === '3d' && <TourNav slug={route?.slug ?? ''} />}

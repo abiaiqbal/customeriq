@@ -122,6 +122,7 @@ export default function InactiveScene() {
     m.count = data.customers.length
     rm.count = ri
     m.instanceMatrix.needsUpdate = true
+    m.boundingSphere = null // stale raycast sphere: dots grow in after the first hit test
     rm.instanceMatrix.needsUpdate = true
     if (m.instanceColor) m.instanceColor.needsUpdate = true
   })

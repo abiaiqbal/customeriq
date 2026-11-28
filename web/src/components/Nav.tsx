@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
+import { api } from '../api/client'
 import { useSession } from '../api/session'
 import { useDataset } from '../lib/dataset'
 import { setViewMode, useViewMode } from '../lib/viewMode'
@@ -30,11 +31,33 @@ export function ModeSwitch() {
   )
 }
 
+/** Accounts mode: which of the user's datasets every view reads. Switching is one click, server-side. */
+function DatasetSwitch() {
+  const { workspace, refresh, refreshing } = useDataset()
+  const [error, setError] = useState('')
+  if (!workspace?.datasets.length) return null
+  const choose = (id: string) => {
+    setError('')
+    api.selectDataset(id).then(refresh, (e: unknown) => setError(e instanceof Error ? e.message : 'Could not switch.'))
+  }
+  return (
+    <label className="rail__dataset">
+      <span className="rail__group">Dataset</span>
+      <select value={workspace.active_id ?? ''} disabled={refreshing} onChange={(e) => choose(e.target.value)} aria-label="Active dataset">
+        {workspace.datasets.map((d) => (
+          <option key={d.id} value={d.id}>{d.name}</option>
+        ))}
+      </select>
+      {error && <span className="field-error small" role="alert">{error}</span>}
+    </label>
+  )
+}
+
 export function Nav() {
   const [open, setOpen] = useState(false)
   const { pathname } = useLocation()
-  const { status, demo } = useSession()
-  const { motion, setMotion } = useDataset()
+  const { status, demo, accounts, user } = useSession()
+  const { motion, setMotion, workspace } = useDataset()
 
   useEffect(() => setOpen(false), [pathname])
   useEffect(() => {
@@ -72,9 +95,10 @@ export function Nav() {
         </Link>
         <p className="rail__tag">Customer intelligence</p>
         <ModeSwitch />
+        {accounts && <DatasetSwitch />}
         {!demo && (
           <NavLink to="/data#import" className="rail__import">
-            Import data
+            {accounts && !workspace?.datasets.length ? 'Upload your first dataset' : 'Import data'}
           </NavLink>
         )}
         <ol className="rail__list">
@@ -106,7 +130,13 @@ export function Nav() {
             {STATUS_LABEL[status]}
             <Info text={STATUS_HELP[status]} />
           </p>
-          {status === 'ready' && (
+          {status === 'ready' && accounts && user && (
+            <NavLink to="/account" className="rail__account" title="Profile, password, sessions">
+              <span className="rail__avatar" aria-hidden="true">{(user.name || user.email).slice(0, 1).toUpperCase()}</span>
+              <span className="rail__who">{user.name || user.email}</span>
+            </NavLink>
+          )}
+          {status === 'ready' && !accounts && (
             <p className="rail__mode" title={demo
               ? 'Generated sample data. Importing and clearing are off; run CustomerIQ locally to use your own data.'
               : 'Running on your own computer: you can import, replace and clear your data. A backup is taken before every change.'}>

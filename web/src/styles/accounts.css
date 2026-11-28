@@ -1,0 +1,309 @@
+/* Accounts mode: sign-in, workspace switcher, onboarding, datasets and account settings.
+   Built only from the tokens in global.css, so Standard and 3D themes both apply. */
+
+/* ---------------------------------------------------------------- auth screen */
+.auth {
+  position: relative;
+  z-index: 2;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(320px, 440px);
+  align-items: center;
+  gap: clamp(28px, 6vw, 96px);
+  padding: clamp(28px, 6vw, 88px) clamp(16px, 6vw, 96px);
+  background: radial-gradient(120% 90% at 85% 50%, rgb(var(--bg-rgb) / 0.2), rgb(var(--bg-rgb) / 0.78) 70%);
+}
+.auth__brand {
+  max-width: 34rem;
+}
+.auth__mark {
+  margin: 0 0 clamp(20px, 4vh, 40px);
+  font-size: 1.15rem;
+}
+.auth__claim {
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: 380;
+  font-size: clamp(2rem, 1.2rem + 2.8vw, 3.6rem);
+  line-height: 1.06;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  text-wrap: balance;
+}
+.auth__claim em {
+  font-style: italic;
+  color: var(--beige);
+}
+.auth__points {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.auth__points li {
+  padding: 6px 12px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  border: 1px solid var(--rule-strong);
+  border-radius: 999px;
+  background: rgb(var(--bg-rgb) / 0.45);
+}
+.auth__card {
+  padding: clamp(24px, 3vw, 36px);
+  background: var(--glass);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-lg);
+  box-shadow: 0 30px 80px -30px rgb(var(--shadow-rgb) / 0.6);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.auth__title {
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: 420;
+  font-size: 1.75rem;
+  line-height: 1.15;
+  color: var(--ink);
+}
+.auth__title:focus {
+  outline: none;
+}
+.auth__lede {
+  margin: 8px 0 0;
+  font-size: var(--fs-md);
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.auth__form {
+  display: grid;
+  gap: 16px;
+  margin-top: 24px;
+}
+.auth__field .input {
+  min-height: 44px;
+  font-size: var(--fs-md);
+}
+.auth__field .field__label {
+  font-size: var(--fs-sm);
+  color: var(--ink-2);
+}
+.auth__hint {
+  font-size: var(--fs-xs);
+  color: var(--ink-3);
+}
+.auth__row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: -6px;
+}
+.auth__row a,
+.auth__foot a {
+  color: var(--beige);
+}
+.auth__submit {
+  min-height: 46px;
+  font-size: var(--fs-md);
+}
+.auth__foot {
+  margin: 22px 0 0;
+  padding-top: 18px;
+  font-size: var(--fs-sm);
+  color: var(--ink-2);
+  border-top: 1px solid var(--rule);
+}
+@media (max-width: 860px) {
+  .auth {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 28px;
+  }
+  .auth__claim {
+    font-size: clamp(1.8rem, 1.2rem + 3vw, 2.4rem);
+  }
+  .auth__points {
+    margin-top: 18px;
+  }
+  /* Phones: the sphere sits right behind the headline; a soft halo keeps the words off its wires. */
+  html[data-mode='3d'] .auth__brand {
+    background: radial-gradient(closest-side, rgb(var(--bg-rgb) / 0.7), rgb(var(--bg-rgb) / 0));
+  }
+  html[data-mode='3d'] .auth__claim {
+    text-shadow: 0 1px 14px rgb(var(--bg-rgb) / 0.95);
+  }
+}
+
+/* ---------------------------------------------------------------- rail: dataset + account */
+.rail__dataset {
+  display: grid;
+  gap: 2px;
+  margin-top: -6px;
+}
+.rail__dataset .rail__group {
+  margin: 0 2px 4px;
+}
+.rail__dataset select {
+  width: 100%;
+  min-width: 0;
+  font-weight: 550;
+}
+.rail__account {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px 8px;
+  color: var(--ink);
+  text-decoration: none;
+  border-radius: 9px;
+  transition: background 180ms var(--ease);
+}
+.rail__account:hover,
+.rail__account.active {
+  background: rgb(var(--card-rgb) / 0.6);
+}
+.rail__avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  font: 600 var(--fs-xs) / 1 var(--sans);
+  color: var(--ink);
+  background: var(--wine);
+  border: 1px solid var(--rose);
+  border-radius: 50%;
+}
+.rail__who {
+  overflow: hidden;
+  font-size: var(--fs-sm);
+  font-weight: 550;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ---------------------------------------------------------------- onboarding */
+.onboard {
+  margin-top: 28px;
+  max-width: 720px;
+  padding: clamp(22px, 3vw, 32px);
+  background: var(--card);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow);
+}
+.onboard__title {
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: 420;
+  font-size: 1.5rem;
+}
+.onboard__steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 20px 0 6px;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.onboard__steps li {
+  display: grid;
+  gap: 4px;
+  padding: 14px;
+  background: var(--inset);
+  border: 1px solid var(--rule);
+  border-radius: var(--r);
+  counter-increment: step;
+}
+.onboard__steps strong::before {
+  content: counter(step, decimal-leading-zero) '  ';
+  color: var(--rose-l);
+  font-variant-numeric: tabular-nums;
+}
+.onboard__steps span {
+  font-size: var(--fs-xs);
+  color: var(--ink-3);
+}
+@media (max-width: 560px) {
+  .onboard__steps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------------------------------------------------------------- import target, datasets, account */
+.import-target {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.import-target__name {
+  max-width: 340px;
+  margin-left: 26px;
+}
+.datasets {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.datasets__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 14px 16px;
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: var(--r);
+}
+.datasets__item.is-active {
+  border-color: var(--rose);
+  box-shadow: inset 3px 0 0 var(--rose-l);
+}
+.datasets__main {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.datasets__name {
+  overflow-wrap: anywhere;
+  font-size: var(--fs-md);
+}
+.datasets__actions,
+.datasets__rename {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.datasets__rename .input {
+  min-width: 0;
+  flex: 1 1 200px;
+}
+.datasets .chip {
+  cursor: default;
+  font-weight: 600;
+  color: var(--accent);
+  background: transparent;
+  border-color: var(--accent);
+}
+.account__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  max-width: 520px;
+}
+.account__grid {
+  display: grid;
+  gap: 14px;
+  max-width: 420px;
+}

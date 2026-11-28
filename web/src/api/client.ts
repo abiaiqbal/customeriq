@@ -7,6 +7,7 @@
  * (never in storage) and is useless without the cookie.
  */
 import type {
+  AccountUser,
   AnalyticsMap,
   AnalyticsName,
   ApiMeta,
@@ -17,6 +18,7 @@ import type {
   ImportResult,
   SessionInfo,
   SqlResult,
+  Workspace,
 } from './types'
 
 export type ApiErrorKind = 'auth' | 'offline' | 'no-data' | 'invalid' | 'server'
@@ -175,9 +177,10 @@ export const api = {
   /** Never throws for "signed out"; resolves `{ authenticated: false }` instead. */
   async session(): Promise<SessionInfo> {
     try {
-      const info = await request<{ authenticated: boolean; csrf_token?: string; mode?: string }>('/session')
+      const info = await request<{ authenticated: boolean; csrf_token?: string; mode?: string; user?: AccountUser }>('/session')
       csrfToken = info.csrf_token ?? null
-      return { authenticated: info.authenticated, mode: info.mode === 'demo' ? 'demo' : 'local' }
+      const mode = info.mode === 'demo' || info.mode === 'accounts' ? info.mode : 'local'
+      return { authenticated: info.authenticated, mode, user: info.user }
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return { authenticated: false, mode: 'local' }
       throw err
@@ -239,10 +242,12 @@ export const api = {
     if (currency) body.append('currency', currency)
     return request<ImportPreview>('/import/preview', { method: 'POST', body, signal })
   },
-  importCommit(uploadId: string, mapping: Record<string, string | null>, options: CleaningOptions, currency?: string | null) {
+  /** `target` (accounts mode only): 'new' dataset, or the id of one of the user's datasets to replace. */
+  importCommit(uploadId: string, mapping: Record<string, string | null>, options: CleaningOptions, currency?: string | null,
+    target?: { target: string; name?: string }) {
     return request<ImportResult>('/import/commit', {
       method: 'POST',
-      body: JSON.stringify({ upload_id: uploadId, mapping, options, confirm: true, ...(currency ? { currency } : {}) }),
+      body: JSON.stringify({ upload_id: uploadId, mapping, options, confirm: true, ...(currency ? { currency } : {}), ...target }),
     })
   },
   /** Raw synthetic demo export (with its injected data-quality issues); generated server-side, writes nothing. */
@@ -259,6 +264,34 @@ export const api = {
       body: JSON.stringify({ confirm: true }),
     }),
   rejected: (limit = 100, signal?: AbortSignal) => request<Frame>(`/dataset/rejected?limit=${limit}`, { signal }, true),
+
+  /* ---- accounts mode (src/api/accounts.py) ---- */
+  async login(email: string, password: string): Promise<SessionInfo> {
+    const r = await request<{ csrf_token: string; user: AccountUser }>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) })
+    csrfToken = r.csrf_token
+    return { authenticated: true, mode: 'accounts', user: r.user }
+  },
+  register: (email: string, password: string, name: string) =>
+    request<{ status: string }>('/auth/register', { method: 'POST', body: JSON.stringify({ email, password, name }) }),
+  resendVerification: (email: string) => request<{ status: string }>('/auth/resend', { method: 'POST', body: JSON.stringify({ email }) }),
+  verifyEmail: (token: string) => request<{ verified: boolean }>('/auth/verify', { method: 'POST', body: JSON.stringify({ token }) }),
+  forgotPassword: (email: string) => request<{ status: string }>('/auth/forgot', { method: 'POST', body: JSON.stringify({ email }) }),
+  resetPassword: (token: string, password: string) =>
+    request<{ reset: boolean }>('/auth/reset', { method: 'POST', body: JSON.stringify({ token, password }) }),
+  updateName: (name: string) => request<{ user: AccountUser }>('/account', { method: 'PATCH', body: JSON.stringify({ name }) }),
+  changePassword: (current_password: string, new_password: string) =>
+    request<{ changed: boolean }>('/account/password', { method: 'POST', body: JSON.stringify({ current_password, new_password }) }),
+  logoutOthers: () => request<{ other_sessions_ended: boolean }>('/account/logout-others', { method: 'POST', body: '{}' }),
+  async deleteAccount(password: string): Promise<void> {
+    await request<{ deleted: boolean }>('/account/delete', { method: 'POST', body: JSON.stringify({ password, confirm: true }) })
+    csrfToken = null
+  },
+  workspace: (signal?: AbortSignal) => request<Workspace>('/workspace', { signal }, true),
+  selectDataset: (id: string) => request<Workspace>(`/workspace/datasets/${encodeURIComponent(id)}/select`, { method: 'POST', body: '{}' }),
+  renameDataset: (id: string, name: string) =>
+    request<Workspace>(`/workspace/datasets/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
+  deleteDataset: (id: string) =>
+    request<Workspace>(`/workspace/datasets/${encodeURIComponent(id)}/delete`, { method: 'POST', body: JSON.stringify({ confirm: true }) }),
 }
 
 export interface CleaningOptions {

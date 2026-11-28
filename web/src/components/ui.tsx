@@ -28,9 +28,26 @@ export function PageHead({ slug, children, lede }: { slug: string; children: Rea
 
 /** Wraps a page's data: waits for dataset info, explains an empty database. */
 export function DatasetGate({ children, allowEmpty = false }: { children: ReactNode; allowEmpty?: boolean }) {
-  const { dataset, error, refresh } = useDataset()
+  const { dataset, error, refresh, workspace } = useDataset()
   if (error) return <ErrorPanel error={error} onRetry={refresh} />
   if (!dataset) return <Loading label="Reading the dataset" />
+  if (!dataset.has_data && !allowEmpty && workspace) {
+    // Accounts mode, first visit: the shortest path from a new account to a personal dashboard.
+    return (
+      <section className="onboard" aria-labelledby="onboard-title">
+        <h2 id="onboard-title" className="onboard__title">Your workspace is ready</h2>
+        <ol className="onboard__steps">
+          <li><strong>Upload</strong><span>CSV or Excel sales lines</span></li>
+          <li><strong>Check</strong><span>columns, rejects, duplicates</span></li>
+          <li><strong>Explore</strong><span>every view, on your data</span></li>
+        </ol>
+        <div className="actions">
+          <Link className="btn btn--solid" to="/data#import">Upload a file</Link>
+          <Link className="btn" to="/data#demo">Try sample data</Link>
+        </div>
+      </section>
+    )
+  }
   if (!dataset.has_data && !allowEmpty) {
     return (
       <Notice title="No dataset is loaded yet">
