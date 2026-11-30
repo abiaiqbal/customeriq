@@ -2,11 +2,11 @@
 
 **Customer revenue, retention and behaviour analytics for online sellers.** Import a sales file, then see who your best customers are, who is drifting away and where the revenue comes from.
 
-**Live demo:** <https://customeriq-demo-1r3k.onrender.com> (read-only, synthetic data; the free host can take up to a minute to wake up)
+**[Live demo](https://customeriq-demo-1r3k.onrender.com)** · [Architecture](ARCHITECTURE.md) · [SQL guide](SQL_ANALYSIS_GUIDE.md) · [Data dictionary](DATA_DICTIONARY.md)
+
+> **About the public demo:** it is **read-only** and runs on **synthetic data** (seed `20240101`), labelled as such on every page and export. It is hosted on Render's free tier, so the **first visit can take up to a minute** while the server wakes up.
 
 ![Executive Overview](docs/screenshots/web/standard-overview.png)
-
-> The demo dataset is **synthetic** (seed `20240101`) and is labelled as such on every page and export.
 
 ## Features
 
@@ -21,6 +21,10 @@
 | **Inactive** | Active / Cooling / At Risk / Lapsed, overdue flags, win-back list |
 | **SQL Library** | 24 documented read-only queries, run with the current filters |
 | **Exports** | PDF report, Excel workbook, formula-safe CSV |
+
+## How it works
+
+A FastAPI back end runs the analytics as SQL on SQLite (with pandas for the heavier transforms) and serves the built React + TypeScript front end. PDF reports are generated with ReportLab. The 3D views use three.js and load only when you switch them on. See [ARCHITECTURE.md](ARCHITECTURE.md) and [ANALYTICAL_METHODOLOGY.md](ANALYTICAL_METHODOLOGY.md) for the details.
 
 ## Standard
 
@@ -89,6 +93,12 @@ Three modes: local (above), the public read-only demo (`render.yaml`) and multi-
 ## Stack
 
 Python · FastAPI · SQLite · Pandas · ReportLab · React · TypeScript · Vite · three.js. No paid services or API keys; runs locally on `127.0.0.1`.
+
+## Known limitations
+
+- The public demo is read-only. Importing your own data needs a local install.
+- The free demo host sleeps when idle, so the first request after a pause is slow.
+- Setup and tests are verified on Windows 11.
 
 ## Docs
 
