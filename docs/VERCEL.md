@@ -1,7 +1,10 @@
 # Public demo on Vercel
 
-The read-only synthetic demo can run on Vercel instead of Render. Only the demo moves: the local app
-(`python -m src.api`), its SQLite database, backups and the accounts mode are unchanged and never deployed.
+**Production:** <https://customeriq-three.vercel.app>
+
+The read-only synthetic demo runs on Vercel. Only the demo is deployed: the local app (`python -m src.api`),
+its SQLite database, backups, personal datasets and the accounts mode stay local and are never uploaded.
+Visitors need no login; every page and export is labelled as synthetic data.
 
 ## How it is laid out
 
@@ -38,6 +41,15 @@ For a custom domain, either add it in Vercel (it becomes the production URL) or 
 
 1. Import the GitHub repository in Vercel. The settings come from `vercel.json`, so leave the defaults.
 2. Deploy, then open `/api/health` and a few pages on the new URL.
-3. When the Vercel URL works, point the README's demo link at it. You can then suspend the Render service.
 
 From a machine with the Vercel CLI, `vercel deploy` uploads only what `.vercelignore` allows.
+
+## Status
+
+Deployed to production at <https://customeriq-three.vercel.app>. Health check:
+
+```
+GET /api/health  →  {"status":"ok","api_version":"1"}
+```
+
+`render.yaml` still works as an alternative host for the same demo.

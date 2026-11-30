@@ -2,9 +2,9 @@
 
 **Customer revenue, retention and behaviour analytics for online sellers.** Import a sales file, then see who your best customers are, who is drifting away and where the revenue comes from.
 
-**[Live demo](https://customeriq-demo-1r3k.onrender.com)** · [Architecture](ARCHITECTURE.md) · [SQL guide](SQL_ANALYSIS_GUIDE.md) · [Data dictionary](DATA_DICTIONARY.md)
+**[Live demo: customeriq-three.vercel.app](https://customeriq-three.vercel.app)** · [Architecture](ARCHITECTURE.md) · [SQL guide](SQL_ANALYSIS_GUIDE.md) · [Data dictionary](DATA_DICTIONARY.md)
 
-> **About the public demo:** it is **read-only** and runs on **synthetic data** (seed `20240101`), labelled as such on every page and export. It is hosted on Render's free tier, so the **first visit can take up to a minute** while the server wakes up.
+> **About the public demo:** open the link and go, with no sign-up or login. It is **read-only** and runs on **synthetic data** (seed `20240101`), labelled as such on every page and export. It never touches a local database, personal datasets or user accounts. Hosted on Vercel; the first request after a quiet spell can take a few seconds while the demo data is generated.
 
 ![Executive Overview](docs/screenshots/web/standard-overview.png)
 
@@ -83,7 +83,7 @@ Tests use temporary databases and never touch `data/customeriq.db`. Browser test
 
 ## Deploy and security
 
-Three modes: local (above), the public read-only demo (`render.yaml`, or Vercel via `vercel.json`: see [docs/VERCEL.md](docs/VERCEL.md)) and multi-user accounts (`deploy/render.accounts.yaml`, operator guide in [docs/ACCOUNTS.md](docs/ACCOUNTS.md)). Every setting is an environment variable, listed in [.env.example](.env.example). Secrets (SMTP password, API token) go in the host's environment, never in git or the frontend.
+Three modes: local (above), the public read-only demo (live on Vercel via `vercel.json`, see [docs/VERCEL.md](docs/VERCEL.md); `render.yaml` also works) and multi-user accounts (`deploy/render.accounts.yaml`, operator guide in [docs/ACCOUNTS.md](docs/ACCOUNTS.md)). Every setting is an environment variable, listed in [.env.example](.env.example). Secrets (SMTP password, API token) go in the host's environment, never in git or the frontend.
 
 - Sessions are `HttpOnly; SameSite=Strict` cookies (`Secure` on HTTPS); every write also needs a CSRF token plus a same-origin check. Passwords are hashed (scrypt), never stored.
 - Host allowlist, no CORS, strict CSP and security headers on every response; HSTS on HTTPS deployments. Unexpected errors return a generic 500 and are only logged server side.
@@ -97,7 +97,7 @@ Python · FastAPI · SQLite · Pandas · ReportLab · React · TypeScript · Vit
 ## Known limitations
 
 - The public demo is read-only. Importing your own data needs a local install.
-- The free demo host sleeps when idle, so the first request after a pause is slow.
+- The demo is serverless, so the first request after a pause takes a few seconds (cold start).
 - Setup and tests are verified on Windows 11.
 
 ## Docs
