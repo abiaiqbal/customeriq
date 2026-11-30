@@ -1,0 +1,21 @@
+# Allowlist: a `vercel` CLI deploy uploads only what the public demo needs. Local data, backups, tokens,
+# .env files and personal media never leave this machine (Git deploys only see committed files anyway).
+/*
+!/api
+!/src
+!/scripts
+!/web
+!/requirements.txt
+!/vercel.json
+!/.python-version
+web/node_modules
+web/dist
+web/test-results
+web/playwright-report
+web/.impeccable
+*.tsbuildinfo
+*.db
+*.db-*
+*.sqlite*
+.env*
+__pycache__

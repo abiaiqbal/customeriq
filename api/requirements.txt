@@ -1,0 +1,12 @@
+# Vercel Function (api/index.py) runtime only: the public demo API. Same pins as ../requirements.txt,
+# without the Streamlit UI (streamlit, plotly, and pyarrow, which pandas then does without) and the test tools
+# (pytest, httpx). uvicorn stays: src/api/demo.py imports it, although Vercel runs the ASGI app itself.
+# Linux wheels checked for Python 3.12 and 3.14. tests/test_vercel.py keeps these pins in step with the root file.
+fastapi==0.165.0
+pydantic==2.14.4
+pandas==3.1.1
+numpy==2.5.5
+openpyxl==3.1.5
+reportlab==5.1.0
+python-multipart==0.0.34
+uvicorn==0.54.0

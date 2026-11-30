@@ -176,7 +176,7 @@ def test_demo_refuses_missing_db_and_wildcard_hosts(tmp_path, db_path):
 
 def test_demo_launcher_requires_explicit_env(monkeypatch, packaged):
     for name in ("CUSTOMERIQ_MODE", "CUSTOMERIQ_DEMO_DB", "CUSTOMERIQ_ALLOWED_HOSTS", "CUSTOMERIQ_ALLOWED_ORIGINS",
-                 "RENDER_EXTERNAL_HOSTNAME"):
+                 *demo_launcher.PLATFORM_HOST_VARS):
         monkeypatch.delenv(name, raising=False)
     with pytest.raises(ValueError, match="CUSTOMERIQ_MODE"):
         demo_launcher.build_app()

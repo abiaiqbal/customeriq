@@ -83,7 +83,7 @@ Tests use temporary databases and never touch `data/customeriq.db`. Browser test
 
 ## Deploy and security
 
-Three modes: local (above), the public read-only demo (`render.yaml`) and multi-user accounts (`deploy/render.accounts.yaml`, operator guide in [docs/ACCOUNTS.md](docs/ACCOUNTS.md)). Every setting is an environment variable, listed in [.env.example](.env.example). Secrets (SMTP password, API token) go in the host's environment, never in git or the frontend.
+Three modes: local (above), the public read-only demo (`render.yaml`, or Vercel via `vercel.json`: see [docs/VERCEL.md](docs/VERCEL.md)) and multi-user accounts (`deploy/render.accounts.yaml`, operator guide in [docs/ACCOUNTS.md](docs/ACCOUNTS.md)). Every setting is an environment variable, listed in [.env.example](.env.example). Secrets (SMTP password, API token) go in the host's environment, never in git or the frontend.
 
 - Sessions are `HttpOnly; SameSite=Strict` cookies (`Secure` on HTTPS); every write also needs a CSRF token plus a same-origin check. Passwords are hashed (scrypt), never stored.
 - Host allowlist, no CORS, strict CSP and security headers on every response; HSTS on HTTPS deployments. Unexpected errors return a generic 500 and are only logged server side.

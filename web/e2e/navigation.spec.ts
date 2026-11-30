@@ -52,12 +52,14 @@ test.describe('phone menu', () => {
   })
 })
 
-test('unknown page shows Not found; unknown API paths and files stay JSON 404s', async ({ page, request }) => {
+test('unknown page shows Not found; unknown API paths are JSON 404s; missing files are JSON or plain-text 404s', async ({ page, request }) => {
   await page.goto('/no-such-page')
   await expect(page).toHaveTitle('Not found · CustomerIQ')
   for (const url of ['/api/no-such-route', '/assets/missing.js', '/missing.png']) {
     const res = await request.get(url)
     expect(res.status(), url).toBe(404)
-    expect(res.headers()['content-type'], url).toContain('application/json')
+    // Missing static files: the local server answers JSON, Vercel's static layer answers text/plain.
+    const allowed = url.startsWith('/api/') ? /application\/json/ : /application\/json|text\/plain/
+    expect(res.headers()['content-type'], url).toMatch(allowed)
   }
 })

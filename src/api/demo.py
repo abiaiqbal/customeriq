@@ -7,7 +7,7 @@ Binds 0.0.0.0:$PORT as hosting platforms such as Render expect. Configuration is
   CUSTOMERIQ_DEMO_DB          packaged demo database built by scripts/build_demo_db.py (never the local
                               data/customeriq.db); it is verified, then copied to a temp dir and the copy is served
   CUSTOMERIQ_ALLOWED_HOSTS    comma-separated public host names, e.g. customeriq-demo.onrender.com
-                              (RENDER_EXTERNAL_HOSTNAME, set by Render, is added automatically)
+                              (the platform's own host variables, PLATFORM_HOST_VARS, are added automatically)
   CUSTOMERIQ_ALLOWED_ORIGINS  optional comma-separated origins; default https://<each allowed host>
   PORT                        listen port (default 10000)
   CUSTOMERIQ_RATE_LIMIT       optional requests per minute per client IP (default 600: behind a CDN, one
@@ -33,6 +33,9 @@ import uvicorn
 from .app import WEB_DIST, _demo_db, create_app
 
 log = logging.getLogger("customeriq.demo")
+# Hostnames the hosting platform sets itself: Render's assigned host (it may carry a random suffix), and
+# Vercel's deployment, branch and production hosts (system environment variables, without https://).
+PLATFORM_HOST_VARS = ("RENDER_EXTERNAL_HOSTNAME", "VERCEL_PROJECT_PRODUCTION_URL", "VERCEL_BRANCH_URL", "VERCEL_URL")
 
 
 def _list(name: str) -> tuple[str, ...]:
@@ -97,19 +100,36 @@ def proxy_trust() -> str:
     return ",".join(entries)
 
 
-def build_app():
-    """Build the demo app from the environment; raises ValueError on any missing or unsafe setting."""
+def build_app(web_dist: Path | None = WEB_DIST):
+    """Build the demo app from the environment; raises ValueError on any missing or unsafe setting.
+    ``web_dist=None`` serves the API only (Vercel, where the CDN serves the built pages)."""
     if os.environ.get("CUSTOMERIQ_MODE", "").strip().lower() != "demo":
         raise ValueError("Set CUSTOMERIQ_MODE=demo to run the public demo server")
     db = os.environ.get("CUSTOMERIQ_DEMO_DB", "").strip()
-    # Render sets RENDER_EXTERNAL_HOSTNAME to the service's own assigned host (it may carry a random suffix).
-    hosts = tuple(dict.fromkeys(_list("CUSTOMERIQ_ALLOWED_HOSTS") + _list("RENDER_EXTERNAL_HOSTNAME")))
+    hosts = tuple(dict.fromkeys(_list("CUSTOMERIQ_ALLOWED_HOSTS") + sum(map(_list, PLATFORM_HOST_VARS), ())))
     if not db or not hosts:
         raise ValueError("CUSTOMERIQ_DEMO_DB and CUSTOMERIQ_ALLOWED_HOSTS are required in demo mode")
     origins = _list("CUSTOMERIQ_ALLOWED_ORIGINS") or tuple(f"https://{h}" for h in hosts)
     return create_app(working_copy(db), mode="demo", allowed_hosts=hosts, allowed_origins=origins,
-                      web_dist=WEB_DIST, rate_per_minute=_int("CUSTOMERIQ_RATE_LIMIT", 600, 1, 10_000),
+                      web_dist=web_dist, rate_per_minute=_int("CUSTOMERIQ_RATE_LIMIT", 600, 1, 10_000),
                       max_expensive=_int("CUSTOMERIQ_MAX_CONCURRENT", 2, 1, 32))
+
+
+class VercelClientIP:
+    """Vercel Functions only (api/index.py): use the visitor address from Vercel's edge as the ASGI client,
+    so the demo's per-IP limits get one bucket per visitor rather than one per edge or internal address.
+    Vercel sets x-vercel-forwarded-for itself (and, unlike X-Forwarded-For, a proxy in front of Vercel cannot
+    rewrite it); without the header the scope is left as it is."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] == "http":
+            ip = dict(scope.get("headers") or ()).get(b"x-vercel-forwarded-for", b"").split(b",")[0].strip()
+            if ip:
+                scope = {**scope, "client": (ip.decode("latin-1"), 0)}
+        await self.app(scope, receive, send)
 
 
 def main() -> None:
