@@ -198,7 +198,16 @@ def test_built_frontend_served_same_origin(db_path, tmp_path):
             assert r.status_code == 200 and "id=root" in r.text, path
             assert "script-src 'self'" in r.headers["content-security-policy"]
             assert r.headers["x-frame-options"] == "DENY"
-        assert c.get("/assets/app.js").text == "console.log(1)"
+        asset = c.get("/assets/app.js")
+        assert asset.text == "console.log(1)"
+        assert asset.headers["cache-control"] == "public, max-age=31536000, immutable"  # hashed file names
+        assert c.get("/").headers["cache-control"] == "no-store"  # the page itself always revalidates
+        assert c.get("/assets/missing.js").headers["cache-control"] == "no-store"  # misses are never cached
+        assert "strict-transport-security" not in c.get("/").headers  # local app is plain http on loopback
+        (dist / "assets" / "big.js").write_bytes(b"console.log(1);\n" * 500)
+        gz = c.get("/assets/big.js", headers={"Accept-Encoding": "gzip"})
+        assert gz.headers["content-encoding"] == "gzip" and gz.content == b"console.log(1);\n" * 500
+        assert "content-encoding" not in c.get("/api/health", headers={"Accept-Encoding": "gzip"}).headers  # < 1 KB
         assert "default-src 'none'" in c.get("/api/health").headers["content-security-policy"]
         # API stays protected and API misses stay JSON 404s, never the page
         assert c.get("/api/dataset").status_code == 401

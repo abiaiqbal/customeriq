@@ -282,9 +282,11 @@ export const api = {
   changePassword: (current_password: string, new_password: string) =>
     request<{ changed: boolean }>('/account/password', { method: 'POST', body: JSON.stringify({ current_password, new_password }) }),
   logoutOthers: () => request<{ other_sessions_ended: boolean }>('/account/logout-others', { method: 'POST', body: '{}' }),
-  async deleteAccount(password: string): Promise<void> {
-    await request<{ deleted: boolean }>('/account/delete', { method: 'POST', body: JSON.stringify({ password, confirm: true }) })
+  /** Resolves to whether every stored file was removed too (the account itself is always gone). */
+  async deleteAccount(password: string): Promise<boolean> {
+    const r = await request<{ deleted: boolean; files_removed: boolean }>('/account/delete', { method: 'POST', body: JSON.stringify({ password, confirm: true }) })
     csrfToken = null
+    return r.files_removed
   },
   workspace: (signal?: AbortSignal) => request<Workspace>('/workspace', { signal }, true),
   selectDataset: (id: string) => request<Workspace>(`/workspace/datasets/${encodeURIComponent(id)}/select`, { method: 'POST', body: '{}' }),

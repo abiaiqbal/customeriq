@@ -1,0 +1,52 @@
+# CustomerIQ multi-user app on Render: accounts, personal workspaces, uploads (src/api/server.py).
+# Separate from ../render.yaml, which keeps serving the public read-only demo unchanged.
+# To use it, point a NEW Blueprint at this file (Render dashboard: New > Blueprint, "Blueprint path"),
+# then fill the `sync: false` values in the dashboard. Nothing here is applied until you do that.
+services:
+  - type: web
+    name: customeriq-app
+    runtime: python
+    # A persistent disk needs a paid instance; the free plan's filesystem is wiped on every deploy and restart.
+    plan: starter
+    autoDeploy: false
+    # A service with a disk runs exactly one instance (accounts.db and the datasets are SQLite files on it).
+    buildCommand: >-
+      pip install -r requirements.txt &&
+      npm ci --prefix web &&
+      npm run build --prefix web
+    startCommand: python -m src.api.server
+    healthCheckPath: /api/health
+    disk:
+      name: customeriq-data
+      mountPath: /var/data
+      sizeGB: 5
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.15.2
+      - key: NODE_VERSION
+        value: 26.13.1
+      - key: CUSTOMERIQ_MODE
+        value: accounts
+      - key: CUSTOMERIQ_DATA_ROOT
+        value: /var/data/customeriq
+      # The address users open, e.g. https://customeriq-app.onrender.com or your own domain (https only).
+      - key: CUSTOMERIQ_PUBLIC_URL
+        sync: false
+      - key: CUSTOMERIQ_FORWARDED_ALLOW_IPS
+        value: 10.0.0.0/8
+      - key: CUSTOMERIQ_MAX_UPLOAD_MB
+        value: "50"
+      # Any SMTP provider (Postmark, Amazon SES, Mailgun, Resend, Brevo ...). The server refuses to start without it.
+      - key: CUSTOMERIQ_SMTP_HOST
+        sync: false
+      - key: CUSTOMERIQ_SMTP_PORT
+        value: "587"
+      - key: CUSTOMERIQ_SMTP_SECURITY
+        value: starttls
+      - key: CUSTOMERIQ_SMTP_USER
+        sync: false
+      - key: CUSTOMERIQ_SMTP_PASSWORD
+        sync: false
+      # A sender on a domain verified with the SMTP provider, e.g. "CustomerIQ <no-reply@yourdomain.com>".
+      - key: CUSTOMERIQ_MAIL_FROM
+        sync: false

@@ -121,6 +121,15 @@ def _digest(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+def _remove_tree(folder: Path) -> bool:
+    """True once ``folder`` is gone. Failures (e.g. a file another request still has open) are logged."""
+    shutil.rmtree(folder, ignore_errors=True)
+    if folder.exists():
+        log.error("Could not remove all files of a deleted account yet: %s", folder.name)
+        return False
+    return True
+
+
 # --------------------------------------------------------------------------- store
 class AccountStore:
     def __init__(self, root: str | Path) -> None:
@@ -128,6 +137,7 @@ class AccountStore:
         self.root.mkdir(parents=True, exist_ok=True)
         self.db_path = self.root / "accounts.db"
         self.migrate()
+        self.purge_deleted_users()
 
     @contextmanager
     def _conn(self) -> Iterator[sqlite3.Connection]:
@@ -223,12 +233,28 @@ class AccountStore:
                          (user_id, _digest(keep_session) if keep_session else ""))
             conn.execute("DELETE FROM tokens WHERE user_id = ? AND purpose = 'reset'", (user_id,))
 
-    def delete_user(self, user_id: str) -> None:
-        """Removes the account, its sessions, tokens, datasets, backups and pending uploads."""
+    def delete_user(self, user_id: str) -> bool:
+        """Removes the account, its sessions, tokens, datasets, backups and pending uploads. The account ends
+        at once; returns False if some of its files could not be removed yet (purge_deleted_users retries)."""
         folder = self.user_dir(user_id)
+        marker = self.root / "deleted" / user_id  # recorded first, so even a crash mid-way is retried
+        marker.parent.mkdir(exist_ok=True)
+        marker.touch()
         with self._tx() as conn:
             conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
-        shutil.rmtree(folder, ignore_errors=True)
+        self.purge_deleted_users()  # this account's files, plus leftovers of earlier deletions
+        return not folder.exists()
+
+    def purge_deleted_users(self) -> int:
+        """Remove the folders of deleted accounts. Runs at startup and on every account deletion. Only ids
+        recorded under deleted/ are touched, so a lost or restored accounts.db never removes a live user's data.
+        Markers are kept (ids are never reused), so a folder recreated by an in-flight request is caught later.
+        Returns how many folders still could not be removed."""
+        marks = self.root / "deleted"
+        ids = [p.name for p in marks.iterdir() if _ID.match(p.name)] if marks.is_dir() else []
+        with self._conn() as conn:
+            gone = [i for i in ids if conn.execute("SELECT 1 FROM users WHERE id = ?", (i,)).fetchone() is None]
+        return sum(not _remove_tree(self.user_dir(i)) for i in gone if self.user_dir(i).exists())
 
     # ----------------------------------------------------------------- email tokens
     def issue_token(self, user_id: str, purpose: str, ttl_s: int) -> str:
@@ -301,6 +327,8 @@ class AccountStore:
     def create_dataset(self, user_id: str, name: str, source_name: str) -> str:
         now = time.time()
         with self._tx() as conn:
+            if conn.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone() is None:
+                raise LookupError("account deleted")  # deleted while the request waited; the FK would also refuse it
             count = conn.execute("SELECT COUNT(*) FROM datasets WHERE user_id = ?", (user_id,)).fetchone()[0]
             if count >= MAX_DATASETS_PER_USER:
                 raise ValueError(f"A workspace holds at most {MAX_DATASETS_PER_USER} datasets; delete one first")

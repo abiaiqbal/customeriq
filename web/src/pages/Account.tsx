@@ -95,9 +95,12 @@ export default function Account() {
 
       <Section title="Delete account" note="Removes your account, every dataset and every backup. This cannot be undone.">
         <form className="account__grid" onSubmit={act('delete', async () => {
-          await api.deleteAccount(deletePw)
+          const filesRemoved = await api.deleteAccount(deletePw)
           signedOut()
-          navigate('/register')
+          // Shown on the next page: this one unmounts. Matches the server's retry (store.purge_deleted_users).
+          navigate('/register', { state: { notice: filesRemoved
+            ? 'Your account and all its data were deleted.'
+            : 'Your account is deleted and can no longer be signed in to. Some of its stored files could not be removed yet; they are removed automatically when the server next restarts or another account is deleted.' } })
           return 'Deleted.'
         })}>
           <label className="field field--stack">

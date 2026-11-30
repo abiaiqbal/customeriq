@@ -106,6 +106,7 @@ def test_demo_keeps_security_headers_hosts_origins_and_limits(db_path):
     with _demo(db_path) as c:
         r = c.get("/api/meta")
         assert r.headers["x-frame-options"] == "DENY" and "server" not in r.headers
+        assert r.headers["strict-transport-security"] == "max-age=31536000"  # the demo is served over HTTPS
         assert c.get("/api/meta", headers={"Host": "evil.example"}).status_code == 400
         assert c.post("/api/analytics/kpis", json={}, headers=BROWSER | {"Origin": "https://evil.example"}
                       ).status_code == 403

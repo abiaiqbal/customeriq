@@ -259,20 +259,30 @@ async def _send_json(send: Send, status: int, body: bytes, retry_after: bytes) -
     await send({"type": "http.response.body", "body": body})
 
 
+HSTS = (b"strict-transport-security", b"max-age=31536000")
+# Vite puts a content hash in every /assets/ file name, so a year is safe; /fonts/ names are fixed.
+STATIC_CACHE = {"/assets/": b"public, max-age=31536000, immutable", "/fonts/": b"public, max-age=604800"}
+
+
 class SecurityHeadersMiddleware:
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, hsts: bool = False) -> None:
         self.app = app
+        self.defaults = SECURITY_HEADERS + [HSTS] if hsts else SECURITY_HEADERS  # only for HTTPS deployments
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        path = scope.get("path", "")
+        cache = next((v for prefix, v in STATIC_CACHE.items() if path.startswith(prefix)), None)
 
         async def send_with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = [h for h in message.get("headers", []) if h[0].lower() != b"server"]
+                if cache and message.get("status") == 200:
+                    headers.append((b"cache-control", cache))
                 present = {h[0].lower() for h in headers}
-                headers += [h for h in SECURITY_HEADERS if h[0] not in present]
+                headers += [h for h in self.defaults if h[0] not in present]
                 message["headers"] = headers
             await send(message)
 

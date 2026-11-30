@@ -156,6 +156,44 @@ test('password reset by email ends the old session and the new password works', 
   await signIn(page, BOB, 'a brand new password')
 })
 
+async function deleteAccount(page: Page, password: string) {
+  await page.goto('/account')
+  const form = page.locator('form', { hasText: 'Delete my account and all my data' })
+  await form.getByLabel('Password').fill(password)
+  await form.getByLabel('Delete my account and all my data').check()
+  await form.getByRole('button', { name: 'Delete account' }).click()
+}
+
+const USERS = path.join(process.env.CIQ_E2E_ACCOUNTS_ROOT!, 'data', 'users')
+
+test('deleting an account removes all its data and says so', async ({ page }) => {
+  await useMode(page, 'standard', { still: true })
+  await signIn(page, ALICE)
+  const before = readdirSync(USERS)
+  await deleteAccount(page, PASSWORD)
+  await expect(page).toHaveURL(/\/register$/)
+  await expect(page.getByRole('status').filter({ hasText: 'Your account and all its data were deleted.' })).toBeVisible()
+  const after = readdirSync(USERS)
+  expect(after.length, 'the account folder is gone from disk').toBe(before.length - 1)
+  expect(before).toEqual(expect.arrayContaining(after)) // no other account's folder was touched
+})
+
+test('when some files cannot be removed yet, the account is still gone and the user is told', async ({ page }) => {
+  await useMode(page, 'standard', { still: true })
+  await signIn(page, BOB, 'a brand new password')
+  // The real deletion runs; only its reply is changed to the cleanup-failed outcome.
+  await page.route('**/api/account/delete', async (route) => {
+    const res = await route.fetch()
+    await route.fulfill({ response: res, json: { ...(await res.json()), files_removed: false } })
+  })
+  await deleteAccount(page, 'a brand new password')
+  await expect(page).toHaveURL(/\/register$/)
+  const notice = page.getByRole('status').filter({ hasText: 'Your account is deleted and can no longer be signed in to.' })
+  await expect(notice).toContainText('removed automatically when the server next restarts')
+  await expect(page.getByText('Your account and all its data were deleted.')).toHaveCount(0)
+  expect(await page.evaluate(async () => (await (await fetch('/api/session')).json()).authenticated)).toBe(false)
+})
+
 test('sign-in screen fits a phone and keeps the 3D scene behind it', async ({ page }) => {
   await useMode(page, '3d', { still: true })
   await page.setViewportSize({ width: 390, height: 844 })

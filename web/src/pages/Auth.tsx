@@ -131,6 +131,7 @@ function Login() {
 }
 
 function Register() {
+  const notice = (useLocation().state as { notice?: string } | null)?.notice  // set after account deletion
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -151,6 +152,7 @@ function Register() {
   return (
     <Card title="Create your workspace" lede="Upload your sales file and see your customers in minutes."
       foot={<>Have an account? <Link to="/login">Sign in</Link></>}>
+      {notice && <p className="auth__hint" role="status">{notice}</p>}
       <form className="auth__form" onSubmit={submit}>
         <Field label="Name" value={name} onChange={setName} autoComplete="name" autoFocus optional />
         <Field label="Email" type="email" value={email} onChange={setEmail} autoComplete="email" />

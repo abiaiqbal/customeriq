@@ -13,6 +13,7 @@ data/*.db-shm
 # Secrets and local environment
 .env
 .env.*
+!.env.example
 *.pem
 *.key
 
@@ -53,3 +54,6 @@ node_modules/
 web/dist/
 web/tsconfig.tsbuildinfo
 *.tsbuildinfo
+
+# Local portfolio media (large; kept out of git)
+portfolio/

@@ -62,7 +62,7 @@ flowchart TB
 | `src/insights/` | Nine documented rules that turn analytics output into findings, each with a minimum-sample guard. |
 | `src/services/` | `registry.py`: the Streamlit-independent table of analytics functions that both the API and Streamlit call. |
 | `src/reports/` | ReportLab PDF (vector charts, page numbers, 8 sections), OpenPyXL workbook, and `safe_export.py`, which escapes formula-like cells in CSV and Excel output. |
-| `src/api/` | `app.py` (`create_app`: routes, response cache, write lock, backups before writes, serving `web/dist`), `security.py` (sessions, CSRF, bearer token, Host allowlist, security headers, body limits), `schemas.py` (strict request models) and `__main__.py` (the `python -m src.api` launcher). |
+| `src/api/` | `app.py` (`create_app`: routes, response cache, write lock, backups before writes, serving `web/dist`), `security.py` (sessions, CSRF, bearer token, Host allowlist, security headers incl. HSTS on HTTPS, static-asset caching, body limits; responses are gzip-compressed in `create_app`), `schemas.py` (strict request models) and `__main__.py` (the `python -m src.api` launcher). |
 | `web/` | React + TypeScript app built with Vite. `src/api/` is the typed same-origin client and session handling, `src/pages/` has one module per page, `src/components/` holds the shared UI and the 2D SVG charts, and `src/scene/` holds the optional three.js scenes, which load only in 3D mode. |
 | `src/ui/` | Streamlit fallback: `state.py` (sidebar filters, session state, first-run demo bootstrap), `data.py` (cached access to the registry), `theme.py`, `components.py` and one module per page in `pages/`. |
 

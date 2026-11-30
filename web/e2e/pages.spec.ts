@@ -33,3 +33,15 @@ test('a failed insights request shows an error with retry, not an endless spinne
   await expect(panel.locator('.insights__list li').first()).toBeVisible()
   allowConsole(consoleErrors, /status of 500/) // the failure this test provokes
 })
+
+test('long tables mount rows in batches as they scroll', async ({ page }) => {
+  await useMode(page, 'standard', { still: true })
+  await page.goto('/segments')
+  await expectReady(page, 'Customer Segmentation')
+  const table = page.getByRole('region', { name: 'RFM customers' })
+  const rows = table.locator('tbody tr')
+  await expect(rows).toHaveCount(60) // the demo has hundreds of customers; only the first batch mounts
+  await expect(table.locator('table')).toHaveAttribute('aria-rowcount', /\d{3,}/) // the full count for screen readers
+  await table.evaluate((el) => el.scrollTo(0, el.scrollHeight))
+  await expect(rows).toHaveCount(120)
+})

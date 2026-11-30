@@ -355,8 +355,9 @@ def install(app: FastAPI) -> None:
         if not verify_password(req.password, user["password_hash"]):
             raise HTTPException(403, "The password is incorrect")
         with _user_lock(request, user["id"]):
-            store.delete_user(user["id"])
-        response = _json({"deleted": True})
+            files_removed = store.delete_user(user["id"])
+        # The account itself is gone either way; leftover files are retried automatically.
+        response = _json({"deleted": True, "files_removed": files_removed})
         _clear_session_cookie(request, response)
         return response
 
@@ -408,6 +409,8 @@ def install(app: FastAPI) -> None:
                     dataset_id = store.create_dataset(uid, req.name or _default_name(filename), filename)
                 except ValueError as exc:  # workspace full
                     raise HTTPException(409, str(exc)) from None
+                except LookupError:  # the account was deleted meanwhile
+                    raise HTTPException(401, "Not signed in") from None
             else:
                 if store.dataset(uid, req.target) is None:
                     raise HTTPException(404, "Dataset not found")
@@ -442,6 +445,8 @@ def install(app: FastAPI) -> None:
                 dataset_id = store.create_dataset(uid, req.name or "Sample shop (synthetic)", "Synthetic demo data")
             except ValueError as exc:
                 raise HTTPException(409, str(exc)) from None
+            except LookupError:  # the account was deleted meanwhile
+                raise HTTPException(401, "Not signed in") from None
             try:
                 with session(store.dataset_path(uid, dataset_id)) as conn:
                     result = load_demo_dataset(conn, seed=req.seed, n_customers=req.n_customers)

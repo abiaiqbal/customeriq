@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from src.accounts import store as store_mod
 from src.accounts.mailer import OutboxMailer
 from src.accounts.store import AccountStore, hash_password, verify_password
+from src.api import app as app_mod
 from src.api import server as server_mod
 from src.api.app import create_app
 from tests.conftest import KNOWN_MAPPING, known_frame
@@ -159,6 +160,67 @@ def test_account_settings_and_delete(env):
         assert not (data / "users" / uid).exists()
         assert AccountStore(data).user_by_email("s@example.com") is None
         assert c.get("/api/account").status_code == 401
+
+
+def test_upload_preview_cannot_recreate_a_deleted_accounts_files(env, monkeypatch):
+    app, outbox, data = env
+    c, h = _signed_in(app, outbox, "race@example.com")
+    uid = AccountStore(data).user_by_email("race@example.com")["id"]
+
+    def read_then_account_deleted(*args, **kwargs):  # the account is deleted while the file is being parsed
+        app.state.accounts.delete_user(uid)
+        return known_frame()
+
+    monkeypatch.setattr(app_mod, "read_table", read_then_account_deleted)
+    with c:
+        r = c.post("/api/import/preview", files={"file": ("shop.csv", CSV, "text/csv")}, headers=h)
+    assert r.status_code == 401
+    assert not (data / "users" / uid).exists()
+
+
+@pytest.mark.parametrize("route", ["/api/import/commit", "/api/dataset/demo"])
+def test_dataset_creation_racing_account_deletion_is_401_not_500(env, monkeypatch, route):
+    app, outbox, data = env
+    c, h = _signed_in(app, outbox, "racer@example.com")
+    store = app.state.accounts
+    uid = store.user_by_email("racer@example.com")["id"]
+    with c:
+        body = {"confirm": True, "n_customers": 200}
+        if route == "/api/import/commit":
+            up = c.post("/api/import/preview", files={"file": ("shop.csv", CSV, "text/csv")}, headers=h).json()
+            body = {"upload_id": up["upload_id"], "mapping": KNOWN_MAPPING, "confirm": True, "target": "new"}
+        create = store.create_dataset
+
+        def deleted_first(*args, **kwargs):  # the account is deleted after sign-in was checked
+            store.delete_user(uid)
+            return create(*args, **kwargs)
+
+        monkeypatch.setattr(store, "create_dataset", deleted_first)
+        assert c.post(route, json=body, headers=h).status_code == 401
+    assert not (data / "users" / uid).exists()
+
+
+def test_account_delete_reports_leftover_files_and_retries_them(env, monkeypatch):
+    app, outbox, data = env
+    keep, hk = _signed_in(app, outbox, "keep@example.com")
+    c, h = _signed_in(app, outbox, "gone@example.com")
+    with keep, c:
+        _import(keep, hk)
+        _import(c, h)
+        store = AccountStore(data)
+        kept, gone = (data / "users" / store.user_by_email(e)["id"] for e in ("keep@example.com", "gone@example.com"))
+        monkeypatch.setattr(store_mod.shutil, "rmtree", lambda *a, **k: None)  # e.g. a file still open on Windows
+        r = c.post("/api/account/delete", json={"password": PASSWORD, "confirm": True}, headers=h)
+        assert r.status_code == 200 and r.json() == {"deleted": True, "files_removed": False}
+        assert gone.is_dir() and store.user_by_email("gone@example.com") is None
+        assert c.get("/api/account").status_code == 401
+        monkeypatch.undo()
+        unknown = data / "users" / ("f" * 32)  # e.g. accounts.db lost or restored: no row, never deleted
+        unknown.mkdir()
+        (data / "deleted" / kept.name).touch()  # a marker for a live account (e.g. its deletion failed) is ignored
+        AccountStore(data)  # the next start (or the next deletion) removes the leftovers
+        assert not gone.exists() and kept.is_dir() and unknown.is_dir()
+        assert keep.get("/api/workspace").json()["datasets"]  # other accounts are untouched
 
 
 # --------------------------------------------------------------------------- workspaces

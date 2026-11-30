@@ -22,6 +22,7 @@ from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Requ
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from src.analytics.context import AnalysisFilters
@@ -145,12 +146,14 @@ def create_app(db_path: str | Path | None = None, token: str | None = None, *,
 
     # Order matters: the last added runs first. No CORS middleware on purpose: the
     # frontend is same-origin (or proxied in dev), so browsers block all cross-origin reads.
+    app.add_middleware(GZipMiddleware, minimum_size=1024)  # BREACH needs cross-site requests; SameSite=Strict cookies refuse them
     app.add_middleware(BodyLimitMiddleware, upload_bytes=max_upload_bytes + 64 * 1024,
                        upload_paths=() if demo else ("/api/import/preview",))
     if demo or accounts:
         app.add_middleware(DemoLimitMiddleware, per_minute=rate_per_minute, max_expensive=max_expensive)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(allowed_hosts))
-    app.add_middleware(SecurityHeadersMiddleware)
+    # HSTS only where the site is HTTPS: the demo runs on Render, accounts mode requires an https PUBLIC_URL.
+    app.add_middleware(SecurityHeadersMiddleware, hsts=demo or (accounts and public_url.startswith("https://")))
 
     @app.exception_handler(RequestValidationError)
     async def _validation(_: Request, exc: RequestValidationError):
@@ -367,11 +370,18 @@ def _put_upload(request: Request, filename: str, raw: pd.DataFrame) -> str:
         uploads[upload_id] = (time.monotonic(), filename, raw)
         _prune_uploads(uploads)
         return upload_id
-    folder.mkdir(parents=True, exist_ok=True)
-    files = sorted(folder.glob("*.pkl"), key=lambda p: p.stat().st_mtime)
-    for old in [p for p in files if time.time() - p.stat().st_mtime > UPLOAD_TTL_S] + files[-1::-1][1:]:
-        old.unlink(missing_ok=True)  # expired ones, and all but the newest: at most two per user
-    pd.to_pickle((filename, raw), folder / f"{upload_id}.pkl")  # our own server-written file, never user-supplied
+    from .accounts import _user_lock  # imported here: accounts imports this module
+
+    user_id = request.state.user["id"]
+    # Under the lock account deletion holds, so a preview parsed meanwhile cannot recreate the deleted folder.
+    with _user_lock(request, user_id):
+        if request.app.state.accounts.user(user_id) is None:
+            raise HTTPException(401, "Not signed in")
+        folder.mkdir(parents=True, exist_ok=True)
+        files = sorted(folder.glob("*.pkl"), key=lambda p: p.stat().st_mtime)
+        for old in [p for p in files if time.time() - p.stat().st_mtime > UPLOAD_TTL_S] + files[-1::-1][1:]:
+            old.unlink(missing_ok=True)  # expired ones, and all but the newest: at most two per user
+        pd.to_pickle((filename, raw), folder / f"{upload_id}.pkl")  # our own server-written file, never user-supplied
     return upload_id
 
 

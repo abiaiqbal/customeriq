@@ -438,6 +438,8 @@ export interface Column<T> {
   tip?: string
 }
 
+const ROW_BATCH = 60
+
 export function DataTable<T>({
   rows,
   columns,
@@ -455,9 +457,18 @@ export function DataTable<T>({
   selected?: string | null
   maxHeight?: number
 }) {
+  // Rows mount in batches as the box scrolls: ~12 are visible, and 500 at once blocked phones for ~1 s.
+  const [shown, setShown] = useState(ROW_BATCH)
+  const picked = selected == null ? -1 : rows.findIndex((r) => rowKey(r) === selected)
+  const limit = Math.max(shown, picked + 1)  // a selected row is always rendered
+  const more = rows.length > limit
   return (
-    <div className="table-wrap" style={{ maxHeight }} tabIndex={0} role="region" aria-label={caption}>
-      <table className="table">
+    <div className="table-wrap" style={{ maxHeight }} tabIndex={0} role="region" aria-label={caption}
+      onScroll={more ? (e) => {
+        const t = e.currentTarget
+        if (t.scrollTop + t.clientHeight > t.scrollHeight - 400) setShown(limit + ROW_BATCH)
+      } : undefined}>
+      <table className="table" aria-rowcount={more ? rows.length + 1 : undefined}>
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>
@@ -469,7 +480,7 @@ export function DataTable<T>({
           </tr>
         </thead>
         <tbody>
-          {rows.map((r) => {
+          {rows.slice(0, limit).map((r) => {
             const k = rowKey(r)
             return (
               <tr

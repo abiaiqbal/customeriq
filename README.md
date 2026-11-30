@@ -75,7 +75,16 @@ Open the **single-use login link** it prints (valid 10 minutes; new one: `python
 cd web; npm run typecheck; npm run build; npm run test:e2e
 ```
 
-Tests use temporary databases and never touch `data/customeriq.db`.
+Tests use temporary databases and never touch `data/customeriq.db`. Browser tests for the other modes: `npx playwright test -c playwright.demo.config.ts` and `-c playwright.accounts.config.ts`.
+
+## Deploy and security
+
+Three modes: local (above), the public read-only demo (`render.yaml`) and multi-user accounts (`deploy/render.accounts.yaml`, operator guide in [docs/ACCOUNTS.md](docs/ACCOUNTS.md)). Every setting is an environment variable, listed in [.env.example](.env.example). Secrets (SMTP password, API token) go in the host's environment, never in git or the frontend.
+
+- Sessions are `HttpOnly; SameSite=Strict` cookies (`Secure` on HTTPS); every write also needs a CSRF token plus a same-origin check. Passwords are hashed (scrypt), never stored.
+- Host allowlist, no CORS, strict CSP and security headers on every response; HSTS on HTTPS deployments. Unexpected errors return a generic 500 and are only logged server side.
+- Per-IP rate limits, sign-in throttling, request body limits and upload type/size checks. Each account reads only its own datasets; authorization is enforced in the API.
+- Responses over 1 KB are gzip-compressed; hashed `/assets/` files are cached for a year, everything else is `no-store`.
 
 ## Stack
 
