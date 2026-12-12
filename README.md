@@ -1,5 +1,7 @@
 # CustomerIQ
 
+[![Tests](https://github.com/herchapter190-sketch/customeriq/actions/workflows/tests.yml/badge.svg)](https://github.com/herchapter190-sketch/customeriq/actions/workflows/tests.yml)
+
 **Customer revenue, retention and behaviour analytics for online sellers.** Import a sales file, then see who your best customers are, who is drifting away and where the revenue comes from.
 
 **[Live demo: customeriq-three.vercel.app](https://customeriq-three.vercel.app)** · [Architecture](ARCHITECTURE.md) · [SQL guide](SQL_ANALYSIS_GUIDE.md) · [Data dictionary](DATA_DICTIONARY.md)
