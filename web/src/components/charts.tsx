@@ -451,6 +451,9 @@ export function Donut({
     return { ...it, d }
   })
   const focus = items.find((i) => i.key === (hover ?? selected)) ?? null
+  // With nothing hovered or selected (always the case on touch screens) the centre shows the largest slice.
+  const lead = items.reduce<(typeof items)[number] | null>((m, i) => (i.value > 0 && (!m || i.value > m.value) ? i : m), null)
+  const shown = focus ?? lead
   return (
     <figure className="donut">
       <div className="donut__ring" style={{ width: size, height: size }}>
@@ -474,8 +477,8 @@ export function Donut({
           ))}
         </svg>
         <div className="donut__center" aria-hidden="true">
-          <span className="donut__value">{focus ? format(focus.value) : ''}</span>
-          <span className="donut__label">{focus ? focus.label : centerLabel}</span>
+          <span className="donut__value">{shown ? format(shown.value) : ''}</span>
+          <span className="donut__label">{focus ? focus.label : shown ? `${shown.label}, the largest share` : centerLabel}</span>
         </div>
       </div>
       <ul className="donut__legend">
