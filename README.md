@@ -1,6 +1,6 @@
 # CustomerIQ
 
-[![Tests](https://github.com/herchapter190-sketch/customeriq/actions/workflows/tests.yml/badge.svg)](https://github.com/herchapter190-sketch/customeriq/actions/workflows/tests.yml)
+[![Tests](https://github.com/abiaiqbal/customeriq/actions/workflows/tests.yml/badge.svg)](https://github.com/abiaiqbal/customeriq/actions/workflows/tests.yml)
 
 **Customer revenue, retention and behaviour analytics for online sellers.** Import a sales file, then see who your best customers are, who is drifting away and where the revenue comes from.
 
