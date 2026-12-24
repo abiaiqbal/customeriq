@@ -4,7 +4,7 @@
 
 **Customer revenue, retention and behaviour analytics for online sellers.** Import a sales file, then see who your best customers are, who is drifting away and where the revenue comes from.
 
-**[Live demo: customeriq-three.vercel.app](https://customeriq-three.vercel.app)** · [Architecture](ARCHITECTURE.md) · [SQL guide](SQL_ANALYSIS_GUIDE.md) · [Data dictionary](DATA_DICTIONARY.md)
+**[Live demo: customeriq.abiaiqbal.workers.dev](https://customeriq.abiaiqbal.workers.dev)** · [Architecture](ARCHITECTURE.md) · [SQL guide](SQL_ANALYSIS_GUIDE.md) · [Data dictionary](DATA_DICTIONARY.md)
 
 > **About the public demo:** open the link and go, with no sign-up or login. It is **read-only** and runs on **synthetic data** (seed `20240101`), labelled as such on every page and export. It never touches a local database, personal datasets or user accounts. Hosted on Vercel; the first request after a quiet spell can take a few seconds while the demo data is generated.
 
